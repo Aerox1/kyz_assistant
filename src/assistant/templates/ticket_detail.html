@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Ticket #{{ ticket.id }}{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <a href="/tickets" class="text-sm text-blue-600 hover:underline">← All tickets</a>
+</div>
+
+<div class="bg-white rounded-lg border border-gray-200 p-5 mb-6">
+  <div class="flex items-start justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-semibold">{{ ticket.title }}</h1>
+      <div class="text-xs text-gray-500 mt-1">
+        #{{ ticket.id }} · opened {{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}
+        · reporter:
+        {% if reporter %}<a class="text-blue-600 hover:underline" href="/users/{{ reporter.id }}">{{ reporter.name or 'user' }}</a>{% else %}(deleted){% endif %}
+      </div>
+    </div>
+    <span class="text-xs px-2 py-1 rounded
+      {% if ticket.status == 'new' %}bg-blue-100 text-blue-700
+      {% elif ticket.status == 'triaged' %}bg-yellow-100 text-yellow-800
+      {% elif ticket.status == 'in_progress' %}bg-purple-100 text-purple-700
+      {% elif ticket.status == 'done' %}bg-green-100 text-green-700
+      {% elif ticket.status == 'rejected' %}bg-gray-200 text-gray-600
+      {% endif %}">{{ ticket.status }}</span>
+  </div>
+
+  {% if ticket.user_quote %}
+  <div class="mt-4">
+    <div class="text-xs uppercase tracking-wide text-gray-500 mb-1">User quote</div>
+    <div class="italic text-gray-700 border-l-2 border-gray-300 pl-3">"{{ ticket.user_quote }}"</div>
+  </div>
+  {% endif %}
+
+  {% if ticket.suggested_capability %}
+  <div class="mt-4">
+    <div class="text-xs uppercase tracking-wide text-gray-500 mb-1">Suggested capability</div>
+    <div class="text-gray-700">{{ ticket.suggested_capability }}</div>
+  </div>
+  {% endif %}
+</div>
+
+<form method="post" action="/tickets/{{ ticket.id }}" class="bg-white rounded-lg border border-gray-200 p-5 space-y-4">
+  <div>
+    <label class="block text-xs uppercase tracking-wide text-gray-500 mb-1">Status</label>
+    <select name="status" class="w-full border border-gray-300 rounded px-3 py-2">
+      {% for s in ['new', 'triaged', 'in_progress', 'done', 'rejected'] %}
+        <option value="{{ s }}" {% if ticket.status == s %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs uppercase tracking-wide text-gray-500 mb-1">Admin notes</label>
+    <textarea name="admin_notes" rows="5" class="w-full border border-gray-300 rounded px-3 py-2">{{ ticket.admin_notes or '' }}</textarea>
+  </div>
+  <button type="submit" class="bg-gray-900 text-white rounded px-4 py-2 hover:bg-black">Save</button>
+</form>
+
+{% if ticket.updated_at %}
+<div class="text-xs text-gray-400 mt-3">Last updated {{ ticket.updated_at.strftime('%Y-%m-%d %H:%M') }}</div>
+{% endif %}
+{% endblock %}

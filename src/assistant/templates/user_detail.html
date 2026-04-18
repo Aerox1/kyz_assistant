@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ u.name or 'User' }}{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <div>
+    <h1 class="text-2xl font-semibold">{{ u.name or 'Unnamed' }}</h1>
+    <div class="text-sm text-gray-500">@{{ u.telegram_username or '' }} · id {{ u.telegram_user_id }} · {{ u.language }} · {{ u.timezone }}</div>
+  </div>
+  <div class="flex gap-2">
+    <a href="/users/{{ u.id }}/chat" class="bg-blue-600 text-white text-sm rounded px-3 py-1.5 hover:bg-blue-700">Full chat</a>
+    <a href="/users/{{ u.id }}/memories" class="bg-indigo-600 text-white text-sm rounded px-3 py-1.5 hover:bg-indigo-700">Memories</a>
+    {% if u.status != 'approved' %}
+    <form method="post" action="/users/{{ u.id }}/approve">
+      <button class="bg-green-600 text-white text-sm rounded px-3 py-1.5 hover:bg-green-700">Approve</button>
+    </form>
+    {% endif %}
+    {% if u.status == 'blocked' %}
+    <form method="post" action="/users/{{ u.id }}/unblock">
+      <button class="bg-gray-600 text-white text-sm rounded px-3 py-1.5 hover:bg-gray-700">Unblock</button>
+    </form>
+    {% elif not u.is_admin %}
+    <form method="post" action="/users/{{ u.id }}/block">
+      <button class="bg-red-600 text-white text-sm rounded px-3 py-1.5 hover:bg-red-700">Block</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <section class="bg-white rounded-lg border border-gray-200 p-4">
+    <h2 class="font-medium mb-3">Recent tasks</h2>
+    {% if tasks %}
+    <ul class="divide-y divide-gray-100 text-sm">
+      {% for t in tasks %}
+      <li class="py-2">
+        <span class="font-medium">{{ t.title }}</span>
+        <span class="text-xs text-gray-500 ml-2">{{ t.status }} · {{ t.priority }}{% if t.due_at %} · due {{ t.due_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="text-gray-400 text-sm">No tasks yet.</div>
+    {% endif %}
+  </section>
+
+  <section class="bg-white rounded-lg border border-gray-200 p-4">
+    <h2 class="font-medium mb-3">Recent calls</h2>
+    {% if calls %}
+    <ul class="divide-y divide-gray-100 text-sm">
+      {% for c in calls %}
+      <li class="py-2">
+        <a class="text-blue-600 hover:underline" href="/calls/{{ c.id }}">
+          {{ c.created_at.strftime('%Y-%m-%d %H:%M') }}
+        </a>
+        <span class="text-gray-600 ml-2">{{ c.goal or '(no goal)' }}</span>
+        <span class="text-xs text-gray-500 ml-2">
+          · {{ c.status }}{% if c.duration_seconds %} · {{ (c.duration_seconds // 60) }}m {{ c.duration_seconds % 60 }}s{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="text-gray-400 text-sm">No calls yet.</div>
+    {% endif %}
+  </section>
+
+  <section class="bg-white rounded-lg border border-gray-200 p-4 lg:col-span-2">
+    <h2 class="font-medium mb-3">Conversation (last 100)</h2>
+    {% if messages %}
+    <div class="space-y-2 text-sm max-h-[500px] overflow-y-auto">
+      {% for m in messages|reverse %}
+      <div class="flex gap-2">
+        <span class="text-xs uppercase tracking-wide {{ 'text-blue-600' if m.role == 'user' else 'text-gray-500' }} w-16 shrink-0">{{ m.role }}</span>
+        <span class="whitespace-pre-wrap">{{ m.content }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-gray-400 text-sm">No messages yet.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

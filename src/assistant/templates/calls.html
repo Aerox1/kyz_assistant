@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Calls{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-2xl font-semibold">Calls</h1>
+  <div class="flex gap-1 text-sm">
+    <a href="/calls" class="px-3 py-1 rounded {{ 'bg-gray-900 text-white' if not status_filter else 'bg-gray-100 text-gray-700 hover:bg-gray-200' }}">All</a>
+    {% for s in ['pending', 'dialing', 'in_progress', 'ended', 'failed'] %}
+    <a href="/calls?status={{ s }}" class="px-3 py-1 rounded {{ 'bg-gray-900 text-white' if status_filter == s else 'bg-gray-100 text-gray-700 hover:bg-gray-200' }}">{{ s }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+  {% if calls %}
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 text-gray-600">
+      <tr>
+        <th class="text-left px-4 py-2">When</th>
+        <th class="text-left px-4 py-2">Requester</th>
+        <th class="text-left px-4 py-2">To</th>
+        <th class="text-left px-4 py-2">Goal</th>
+        <th class="text-left px-4 py-2">Status</th>
+        <th class="text-left px-4 py-2">Duration</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in calls %}
+      <tr class="border-t border-gray-100 hover:bg-gray-50">
+        <td class="px-4 py-2 text-gray-500 text-xs whitespace-nowrap">
+          <a class="text-blue-600 hover:underline" href="/calls/{{ c.id }}">
+            {{ c.created_at.strftime('%Y-%m-%d %H:%M') }}
+          </a>
+        </td>
+        <td class="px-4 py-2">
+          {% set u = users.get(c.user_id) %}
+          {% if u %}<a class="hover:underline" href="/users/{{ u.id }}">{{ u.name or ('user #' ~ u.id) }}</a>{% else %}user #{{ c.user_id }}{% endif %}
+        </td>
+        <td class="px-4 py-2">
+          {% set ct = contacts.get(c.contact_id) if c.contact_id else None %}
+          {% if ct %}{{ ct.name }} <span class="text-gray-400 text-xs">({{ ct.phone }})</span>
+          {% else %}<span class="text-gray-400 text-xs">(ad-hoc)</span>{% endif %}
+        </td>
+        <td class="px-4 py-2 max-w-md truncate text-gray-700">{{ c.goal or '' }}</td>
+        <td class="px-4 py-2">
+          <span class="text-xs px-2 py-0.5 rounded
+            {% if c.status == 'pending' %}bg-gray-100 text-gray-700
+            {% elif c.status == 'dialing' %}bg-yellow-100 text-yellow-800
+            {% elif c.status == 'in_progress' %}bg-blue-100 text-blue-700
+            {% elif c.status == 'ended' %}bg-green-100 text-green-700
+            {% elif c.status == 'failed' %}bg-red-100 text-red-700
+            {% else %}bg-gray-100 text-gray-600{% endif %}">{{ c.status }}</span>
+        </td>
+        <td class="px-4 py-2 text-gray-500 text-xs">
+          {% if c.duration_seconds %}{{ (c.duration_seconds // 60) }}m {{ c.duration_seconds % 60 }}s{% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-gray-400 text-sm p-4">No calls{% if status_filter %} with status "{{ status_filter }}"{% endif %}.</div>
+  {% endif %}
+</div>
+{% endblock %}

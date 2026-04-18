@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template. `scripts/install_launchd.sh` copies this to
+  ~/Library/LaunchAgents/com.user.assistant-agent.plist and substitutes
+  __PROJECT_ROOT__ with the absolute project path. Do not load this file
+  in place — the placeholder will prevent launchd from finding the binary.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.assistant-agent</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__PROJECT_ROOT__/run.sh</string>
+        <string>start</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__PROJECT_ROOT__</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart only if the process crashed (non-zero exit). Clean exits stop here. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!-- If we crash fast, wait 10s before respawning to avoid tight-loop thrashing. -->
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>StandardOutPath</key>
+    <string>__PROJECT_ROOT__/data/logs/agent.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__PROJECT_ROOT__/data/logs/agent.err.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <!-- Homebrew prefix first (Apple silicon), then Intel, then system paths. -->
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

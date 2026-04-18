@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Memories · {{ u.name or 'User' }}{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <a href="/users/{{ u.id }}" class="text-sm text-blue-600 hover:underline">← Back to {{ u.name or 'user' }}</a>
+  <div class="flex items-start justify-between gap-4 mt-1">
+    <div>
+      <h1 class="text-2xl font-semibold">What the agent knows about {{ u.name or 'this user' }}</h1>
+      <div class="text-xs text-gray-500">
+        Injected into the agent's system prompt on every turn. The agent maintains these via tools; a nightly review consolidates duplicates.
+      </div>
+    </div>
+    <form method="post" action="/users/{{ u.id }}/memories/review-now">
+      <button class="bg-indigo-600 text-white text-sm rounded px-3 py-1.5 hover:bg-indigo-700" title="Run the consolidation review for this user right now">Review now</button>
+    </form>
+  </div>
+  {% if latest_review %}
+  <div class="text-[11px] text-gray-500 mt-2">
+    Last review: {{ latest_review.ran_at.strftime('%Y-%m-%d %H:%M') }} · scanned {{ latest_review.messages_scanned }} msg ·
+    {{ latest_review.memories_before }} → {{ latest_review.memories_after }} memories ·
+    status <span class="{% if latest_review.status == 'ok' %}text-green-700{% elif latest_review.status == 'error' %}text-red-700{% else %}text-gray-500{% endif %}">{{ latest_review.status }}</span>
+    {% if latest_review.error %}<span class="text-red-700">— {{ latest_review.error }}</span>{% endif %}
+  </div>
+  {% endif %}
+  {% if request.query_params.get('err') %}
+  <div class="mt-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded p-2">
+    Review failed: {{ request.query_params.get('err') }}
+  </div>
+  {% endif %}
+</div>
+
+{% if pending_rows %}
+<section class="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-6">
+  <h2 class="font-medium mb-2 text-amber-900">Review queue ({{ pending_rows|length }} pending)</h2>
+  <div class="text-xs text-amber-800 mb-3">
+    The nightly review proposed these destructive or high-impact changes. Approve to apply, reject to dismiss.
+  </div>
+  <div class="space-y-2">
+    {% for row in pending_rows %}
+    <div class="bg-white rounded border border-amber-200 p-3 text-sm">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex-1">
+          <div class="text-xs uppercase tracking-wide text-amber-700">{{ row.item.action }}</div>
+          {% if row.target %}
+          <div class="text-gray-800">
+            Memory #{{ row.target.id }} [{{ row.target.category }}, imp {{ row.target.importance }}]: <span class="italic">{{ row.target.content }}</span>
+          </div>
+          {% endif %}
+          {% if row.item.action == 'rewrite' and row.proposal.get('new_content') %}
+          <div class="mt-1 text-xs"><span class="text-gray-500">→ rewrite to:</span> {{ row.proposal.new_content }}</div>
+          {% elif row.item.action in ['demote', 'promote'] and row.proposal.get('new_importance') %}
+          <div class="mt-1 text-xs"><span class="text-gray-500">→ new importance:</span> {{ row.proposal.new_importance }}</div>
+          {% endif %}
+          {% if row.item.reason %}
+          <div class="mt-1 text-[11px] text-gray-500">Reason: {{ row.item.reason }}</div>
+          {% endif %}
+        </div>
+        <div class="flex gap-1 shrink-0">
+          <form method="post" action="/users/{{ u.id }}/memories/review-items/{{ row.item.id }}">
+            <input type="hidden" name="decision" value="approve" />
+            <button class="text-xs bg-green-600 text-white rounded px-2 py-1 hover:bg-green-700">Approve</button>
+          </form>
+          <form method="post" action="/users/{{ u.id }}/memories/review-items/{{ row.item.id }}">
+            <input type="hidden" name="decision" value="reject" />
+            <button class="text-xs bg-gray-200 text-gray-700 rounded px-2 py-1 hover:bg-gray-300">Reject</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="bg-white rounded-lg border border-gray-200 p-4 mb-6">
+  <h2 class="font-medium mb-3">Add memory</h2>
+  <form method="post" action="/users/{{ u.id }}/memories" class="grid grid-cols-1 md:grid-cols-[1fr_8rem_6rem_auto] gap-2 items-start">
+    <input name="content" type="text" required placeholder="e.g., Prefers concise answers. Lives in Dubai."
+      class="border border-gray-300 rounded px-3 py-2 text-sm" />
+    <select name="category" class="border border-gray-300 rounded px-2 py-2 text-sm">
+      {% for c in ['personal_facts', 'preferences', 'relationships', 'locations', 'projects', 'general'] %}
+        <option value="{{ c }}" {% if c == 'general' %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <select name="importance" class="border border-gray-300 rounded px-2 py-2 text-sm">
+      {% for i in [1, 2, 3, 4, 5] %}
+        <option value="{{ i }}" {% if i == 2 %}selected{% endif %}>imp {{ i }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="bg-gray-900 text-white rounded px-4 py-2 text-sm hover:bg-black">Add</button>
+  </form>
+</section>
+
+{% if memories %}
+<div class="space-y-3">
+  {% for m in memories %}
+  <div class="bg-white rounded-lg border border-gray-200 p-4 {% if not m.active %}opacity-60{% endif %}">
+    <form method="post" action="/users/{{ u.id }}/memories/{{ m.id }}"
+          class="grid grid-cols-1 md:grid-cols-[8rem_1fr_6rem_auto] gap-3 items-start">
+      <input type="hidden" name="action" value="update" />
+      <div>
+        <label class="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Category</label>
+        <select name="category" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
+          {% for c in ['personal_facts', 'preferences', 'relationships', 'locations', 'projects', 'general'] %}
+            <option value="{{ c }}" {% if c == m.category %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+        <div class="text-[10px] text-gray-400 mt-1 leading-snug">
+          #{{ m.id }} · {{ m.source }} · {{ m.created_at.strftime('%Y-%m-%d') }}<br/>
+          ev {{ m.evidence_count or 1 }} ·
+          {% if m.last_referenced_at %}ref {{ m.last_referenced_at.strftime('%Y-%m-%d') }}{% else %}never referenced{% endif %}
+        </div>
+      </div>
+      <div>
+        <label class="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Content</label>
+        <textarea name="content" rows="2"
+                  class="w-full border border-gray-300 rounded px-2 py-1 text-sm">{{ m.content }}</textarea>
+      </div>
+      <div>
+        <label class="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Importance</label>
+        <select name="importance" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
+          {% for i in [1, 2, 3, 4, 5] %}
+            <option value="{{ i }}" {% if i == m.importance %}selected{% endif %}>{{ i }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="flex flex-col gap-1 items-end">
+        <button type="submit" class="text-xs bg-gray-900 text-white rounded px-3 py-1.5 hover:bg-black">Save</button>
+        <span class="text-[10px] {% if m.active %}text-green-700{% else %}text-gray-400{% endif %}">
+          {{ 'active' if m.active else 'inactive' }}
+        </span>
+      </div>
+    </form>
+    <div class="flex gap-2 mt-2 pt-2 border-t border-gray-100">
+      {% if m.active %}
+      <form method="post" action="/users/{{ u.id }}/memories/{{ m.id }}">
+        <input type="hidden" name="action" value="deactivate" />
+        <button class="text-xs bg-gray-100 text-gray-700 rounded px-2 py-1 hover:bg-gray-200">Deactivate</button>
+      </form>
+      {% else %}
+      <form method="post" action="/users/{{ u.id }}/memories/{{ m.id }}">
+        <input type="hidden" name="action" value="activate" />
+        <button class="text-xs bg-green-100 text-green-800 rounded px-2 py-1 hover:bg-green-200">Reactivate</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/users/{{ u.id }}/memories/{{ m.id }}"
+            onsubmit="return confirm('Delete this memory permanently?');">
+        <input type="hidden" name="action" value="delete" />
+        <button class="text-xs bg-red-100 text-red-700 rounded px-2 py-1 hover:bg-red-200">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="bg-white rounded-lg border border-gray-200 p-6 text-gray-400 text-sm">
+  No memories yet. The agent will start adding them as the user reveals durable facts.
+</div>
+{% endif %}
+{% endblock %}

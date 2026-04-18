@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Chat · {{ u.name or 'User' }}{% endblock %}
+{% block content %}
+<div class="mb-4 flex items-center justify-between">
+  <div>
+    <a href="/users/{{ u.id }}" class="text-sm text-blue-600 hover:underline">← Back to {{ u.name or 'user' }}</a>
+    <h1 class="text-2xl font-semibold mt-1">Full conversation</h1>
+    <div class="text-xs text-gray-500">
+      {{ total }} message{{ 's' if total != 1 else '' }} · language {{ u.language }} · {{ u.timezone }}
+    </div>
+  </div>
+  <a href="/users/{{ u.id }}/memories" class="text-sm text-indigo-600 hover:underline">View memories →</a>
+</div>
+
+<div class="bg-white rounded-lg border border-gray-200 p-4">
+  {% if messages %}
+  <div class="space-y-3">
+    {% for m in messages %}
+    <div class="flex gap-3">
+      <div class="shrink-0 w-20 text-right">
+        <div class="text-xs uppercase tracking-wide font-medium
+          {% if m.role == 'user' %}text-blue-600
+          {% elif m.role == 'assistant' %}text-green-700
+          {% elif m.role == 'tool' %}text-purple-700
+          {% else %}text-gray-500{% endif %}">{{ m.role }}</div>
+        <div class="text-[10px] text-gray-400 mt-0.5">{{ m.created_at.strftime('%Y-%m-%d') }}</div>
+        <div class="text-[10px] text-gray-400">{{ m.created_at.strftime('%H:%M:%S') }}</div>
+      </div>
+      <div class="flex-1 border-l
+        {% if m.role == 'user' %}border-blue-200
+        {% elif m.role == 'assistant' %}border-green-200
+        {% else %}border-gray-200{% endif %} pl-3">
+        <div class="whitespace-pre-wrap text-sm text-gray-800">{{ m.content }}</div>
+        {% if m.tool_calls_json %}
+        <details class="mt-1 text-xs text-gray-500">
+          <summary class="cursor-pointer hover:text-gray-700">Tool calls</summary>
+          <pre class="bg-gray-50 rounded p-2 mt-1 overflow-x-auto">{{ m.tool_calls_json }}</pre>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="text-gray-400 text-sm">No messages yet.</div>
+  {% endif %}
+</div>
+
+{% if pages > 1 %}
+<div class="flex justify-between items-center mt-4 text-sm">
+  {% if page > 1 %}
+  <a href="/users/{{ u.id }}/chat?page={{ page - 1 }}" class="text-blue-600 hover:underline">← Newer</a>
+  {% else %}<span></span>{% endif %}
+  <span class="text-gray-500">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}
+  <a href="/users/{{ u.id }}/chat?page={{ page + 1 }}" class="text-blue-600 hover:underline">Older →</a>
+  {% else %}<span></span>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

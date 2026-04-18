@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Call #{{ call.id }}{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <a href="/calls" class="text-sm text-blue-600 hover:underline">← All calls</a>
+</div>
+
+<div class="bg-white rounded-lg border border-gray-200 p-5 mb-6">
+  <div class="flex items-start justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-semibold">
+        Call #{{ call.id }} · {{ contact.name if contact else '(ad-hoc)' }}
+      </h1>
+      <div class="text-xs text-gray-500 mt-1">
+        requested by
+        {% if u %}<a class="text-blue-600 hover:underline" href="/users/{{ u.id }}">{{ u.name or 'user' }}</a>{% else %}(deleted){% endif %}
+        · created {{ call.created_at.strftime('%Y-%m-%d %H:%M') }}
+        {% if call.started_at %}· started {{ call.started_at.strftime('%H:%M:%S') }}{% endif %}
+        {% if call.ended_at %}· ended {{ call.ended_at.strftime('%H:%M:%S') }}{% endif %}
+      </div>
+      {% if call.retell_call_id %}
+      <div class="text-[10px] text-gray-400 mt-0.5 font-mono">retell: {{ call.retell_call_id }}</div>
+      {% endif %}
+    </div>
+    <span class="text-xs px-2 py-1 rounded
+      {% if call.status == 'pending' %}bg-gray-100 text-gray-700
+      {% elif call.status == 'dialing' %}bg-yellow-100 text-yellow-800
+      {% elif call.status == 'in_progress' %}bg-blue-100 text-blue-700
+      {% elif call.status == 'ended' %}bg-green-100 text-green-700
+      {% elif call.status == 'failed' %}bg-red-100 text-red-700
+      {% endif %}">{{ call.status }}</span>
+  </div>
+
+  <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+    <div>
+      <div class="text-[10px] uppercase tracking-wide text-gray-500">Duration</div>
+      <div>{% if call.duration_seconds %}{{ (call.duration_seconds // 60) }}m {{ call.duration_seconds % 60 }}s{% else %}—{% endif %}</div>
+    </div>
+    <div>
+      <div class="text-[10px] uppercase tracking-wide text-gray-500">Cost</div>
+      <div>{% if call.cost_cents %}${{ "%.2f"|format(call.cost_cents / 100) }}{% else %}—{% endif %}</div>
+    </div>
+    <div>
+      <div class="text-[10px] uppercase tracking-wide text-gray-500">Contact phone</div>
+      <div>{{ contact.phone if contact else '—' }}</div>
+    </div>
+  </div>
+
+  {% if call.goal %}
+  <div class="mt-4">
+    <div class="text-xs uppercase tracking-wide text-gray-500 mb-1">Goal</div>
+    <div class="text-gray-800">{{ call.goal }}</div>
+  </div>
+  {% endif %}
+
+  {% if call.summary %}
+  <div class="mt-4">
+    <div class="text-xs uppercase tracking-wide text-gray-500 mb-1">Summary</div>
+    <div class="whitespace-pre-wrap text-gray-800">{{ call.summary }}</div>
+  </div>
+  {% endif %}
+</div>
+
+{% if call.transcript %}
+<div class="bg-white rounded-lg border border-gray-200 p-5">
+  <h2 class="font-medium mb-2">Transcript</h2>
+  <pre class="whitespace-pre-wrap text-sm text-gray-800 font-sans">{{ call.transcript }}</pre>
+</div>
+{% else %}
+<div class="bg-white rounded-lg border border-gray-200 p-5 text-gray-400 text-sm">
+  Transcript not yet available.
+</div>
+{% endif %}
+{% endblock %}

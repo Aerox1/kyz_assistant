@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-semibold mb-6">Users</h1>
+<div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 text-gray-600">
+      <tr>
+        <th class="text-left px-4 py-2">Name</th>
+        <th class="text-left px-4 py-2">Telegram</th>
+        <th class="text-left px-4 py-2">Lang</th>
+        <th class="text-left px-4 py-2">TZ</th>
+        <th class="text-left px-4 py-2">Status</th>
+        <th class="text-left px-4 py-2">Created</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr class="border-t border-gray-100 hover:bg-gray-50">
+        <td class="px-4 py-2">
+          <a class="text-blue-600 hover:underline" href="/users/{{ u.id }}">{{ u.name or '—' }}</a>
+          {% if u.is_admin %}<span class="ml-1 text-xs bg-purple-100 text-purple-700 rounded px-1">admin</span>{% endif %}
+        </td>
+        <td class="px-4 py-2">@{{ u.telegram_username or '' }} <span class="text-gray-400">({{ u.telegram_user_id }})</span></td>
+        <td class="px-4 py-2">{{ u.language }}</td>
+        <td class="px-4 py-2">{{ u.timezone }}</td>
+        <td class="px-4 py-2">
+          {% if u.status == 'approved' %}<span class="text-green-700 bg-green-50 px-2 py-0.5 rounded text-xs">approved</span>
+          {% elif u.status == 'blocked' %}<span class="text-red-700 bg-red-50 px-2 py-0.5 rounded text-xs">blocked</span>
+          {% else %}<span class="text-yellow-700 bg-yellow-50 px-2 py-0.5 rounded text-xs">{{ u.status }}</span>
+          {% endif %}
+        </td>
+        <td class="px-4 py-2 text-gray-500">{{ u.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      </tr>
+      {% else %}
+      <tr><td class="px-4 py-4 text-gray-400" colspan="6">No users yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
