@@ -5,7 +5,9 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -54,6 +56,24 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Daily motivational + work brief. Sent once per calendar day in the user's
+    # local tz when local hour matches briefing_hour. last_briefing_at prevents
+    # duplicates across scheduler ticks.
+    briefing_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    briefing_hour: Mapped[int] = mapped_column(Integer, default=8)
+    last_briefing_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    # Birth info — used to derive astrological sign and feed the daily brief
+    # with a personalized hint. All fields optional; the onboarding flow allows
+    # the user to skip any of them.
+    birth_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
+    birth_time: Mapped[Optional[str]] = mapped_column(String, nullable=True)  # "HH:MM" 24h
+    birth_city: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    birth_latitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    birth_longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # aries | taurus | gemini | cancer | leo | virgo | libra | scorpio | sagittarius | capricorn | aquarius | pisces
+    sun_sign: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    astrology_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
     messages: Mapped[list["Message"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     tasks: Mapped[list["Task"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -239,6 +259,38 @@ class MemoryReview(Base):
     pending_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
+class RequestLog(Base):
+    """One row per phase of a single inbound request (Telegram update, scheduler
+    trigger, internal event). Rows with the same `trace_id` form the timeline
+    of one logical request. Used by the admin dashboard for debugging, and by
+    startup recovery to flip orphaned turns.
+
+    Phase vocabulary (open-ended, stringly-typed for flexibility):
+    - received / agent_start / agent_done / reply_sent — normal path
+    - error / orphaned / timeout — terminal failure states
+    - heartbeat — periodic liveness markers (no trace_id, no user_id)
+    """
+
+    __tablename__ = "request_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trace_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    telegram_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    update_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    handler: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # received | agent_start | agent_done | reply_sent | error | orphaned | timeout | heartbeat
+    phase: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, index=True
+    )
+
+
 class MemoryReviewItem(Base):
     """One pending destructive/high-impact suggestion from a review, awaiting admin action."""
 
@@ -292,6 +344,26 @@ def _apply_lightweight_migrations() -> None:
          "ALTER TABLE user_memories ADD COLUMN last_referenced_at DATETIME"),
         ("user_memories", "source_message_ids",
          "ALTER TABLE user_memories ADD COLUMN source_message_ids TEXT"),
+        ("users", "briefing_enabled",
+         "ALTER TABLE users ADD COLUMN briefing_enabled BOOLEAN DEFAULT 1"),
+        ("users", "briefing_hour",
+         "ALTER TABLE users ADD COLUMN briefing_hour INTEGER DEFAULT 8"),
+        ("users", "last_briefing_at",
+         "ALTER TABLE users ADD COLUMN last_briefing_at DATETIME"),
+        ("users", "birth_date",
+         "ALTER TABLE users ADD COLUMN birth_date DATE"),
+        ("users", "birth_time",
+         "ALTER TABLE users ADD COLUMN birth_time VARCHAR"),
+        ("users", "birth_city",
+         "ALTER TABLE users ADD COLUMN birth_city VARCHAR"),
+        ("users", "birth_latitude",
+         "ALTER TABLE users ADD COLUMN birth_latitude FLOAT"),
+        ("users", "birth_longitude",
+         "ALTER TABLE users ADD COLUMN birth_longitude FLOAT"),
+        ("users", "sun_sign",
+         "ALTER TABLE users ADD COLUMN sun_sign VARCHAR"),
+        ("users", "astrology_enabled",
+         "ALTER TABLE users ADD COLUMN astrology_enabled BOOLEAN DEFAULT 1"),
     ]
     with engine.begin() as conn:
         for table, column, ddl in migrations:

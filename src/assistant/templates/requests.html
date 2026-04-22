@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Requests · Assistant Admin{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-2xl font-semibold">Request log</h1>
+  <form method="get" action="/requests" class="flex gap-2 items-center text-sm">
+    <label for="phase" class="text-gray-500">Phase</label>
+    <select name="phase" id="phase" class="border rounded px-2 py-1">
+      <option value="">any</option>
+      {% for p in ["received","agent_start","agent_done","reply_sent","reply_failed","error","timeout","orphaned","heartbeat"] %}
+        <option value="{{ p }}" {% if phase_filter == p %}selected{% endif %}>{{ p }}</option>
+      {% endfor %}
+    </select>
+    {% if user_filter %}<input type="hidden" name="user_id" value="{{ user_filter }}" />{% endif %}
+    <button class="px-3 py-1 rounded bg-gray-900 text-white" type="submit">Filter</button>
+    {% if phase_filter or user_filter %}
+      <a href="/requests" class="text-gray-500 hover:text-gray-800">clear</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+  <table class="min-w-full text-sm">
+    <thead class="bg-gray-50 border-b border-gray-200">
+      <tr class="text-left text-gray-600">
+        <th class="px-3 py-2">when (UTC)</th>
+        <th class="px-3 py-2">trace</th>
+        <th class="px-3 py-2">handler</th>
+        <th class="px-3 py-2">phase</th>
+        <th class="px-3 py-2">user</th>
+        <th class="px-3 py-2">latency</th>
+        <th class="px-3 py-2">detail / error</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr class="border-b border-gray-100 align-top">
+        <td class="px-3 py-2 text-gray-500 whitespace-nowrap">{{ r.created_at.strftime("%m-%d %H:%M:%S") }}</td>
+        <td class="px-3 py-2 font-mono text-xs">
+          {% if r.trace_id %}
+            <a class="text-blue-600 hover:underline" href="/requests/{{ r.trace_id }}">{{ r.trace_id }}</a>
+          {% else %}
+            <span class="text-gray-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-2 font-mono text-xs">{{ r.handler or "" }}</td>
+        <td class="px-3 py-2">
+          <span class="px-2 py-0.5 rounded text-xs
+            {% if r.phase == 'reply_sent' or r.phase == 'agent_done' %}bg-green-100 text-green-800
+            {% elif r.phase == 'error' or r.phase == 'timeout' or r.phase == 'orphaned' or r.phase == 'reply_failed' %}bg-red-100 text-red-800
+            {% elif r.phase == 'heartbeat' %}bg-gray-100 text-gray-600
+            {% else %}bg-blue-100 text-blue-800{% endif %}">
+            {{ r.phase }}
+          </span>
+        </td>
+        <td class="px-3 py-2">
+          {% if r.user_id and r.user_id in users %}
+            <a class="text-blue-600 hover:underline" href="/users/{{ r.user_id }}">{{ users[r.user_id].name or users[r.user_id].telegram_username or r.user_id }}</a>
+          {% elif r.telegram_user_id %}
+            <span class="text-gray-500 font-mono text-xs">tg:{{ r.telegram_user_id }}</span>
+          {% else %}
+            <span class="text-gray-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-2 text-gray-500 whitespace-nowrap">
+          {% if r.latency_ms is not none %}{{ r.latency_ms }} ms{% endif %}
+        </td>
+        <td class="px-3 py-2 text-xs">
+          {% if r.error %}<span class="text-red-700">{{ r.error }}</span>{% endif %}
+          {% if r.detail %}<span class="text-gray-700">{{ r.detail }}</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="px-3 py-8 text-center text-gray-500">No request rows yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="text-xs text-gray-400 mt-3">Showing most recent 500. Click a trace id for the full phase timeline.</p>
+{% endblock %}

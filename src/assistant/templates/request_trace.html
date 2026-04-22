@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Trace {{ trace_id }} · Assistant Admin{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <a href="/requests" class="text-sm text-gray-500 hover:text-gray-800">← all requests</a>
+</div>
+<h1 class="text-2xl font-semibold mb-2">Trace <span class="font-mono text-base text-gray-600">{{ trace_id }}</span></h1>
+<p class="text-sm text-gray-600 mb-6">
+  {% if u %}User: <a class="text-blue-600 hover:underline" href="/users/{{ u.id }}">{{ u.name or u.telegram_username or u.id }}</a>{% endif %}
+</p>
+
+<ol class="relative border-l-2 border-gray-200 pl-6 space-y-4">
+  {% for r in rows %}
+  <li class="relative">
+    <span class="absolute -left-[31px] top-1 flex items-center justify-center w-5 h-5 rounded-full
+      {% if r.phase == 'reply_sent' or r.phase == 'agent_done' %}bg-green-500
+      {% elif r.phase == 'error' or r.phase == 'timeout' or r.phase == 'orphaned' or r.phase == 'reply_failed' %}bg-red-500
+      {% elif r.phase == 'heartbeat' %}bg-gray-400
+      {% else %}bg-blue-500{% endif %}">
+      <span class="w-1.5 h-1.5 rounded-full bg-white"></span>
+    </span>
+    <div class="flex items-baseline gap-3 flex-wrap">
+      <span class="text-xs text-gray-500 font-mono">{{ r.created_at.strftime("%H:%M:%S.%f")[:-3] }}</span>
+      <span class="font-semibold">{{ r.phase }}</span>
+      {% if r.latency_ms is not none %}<span class="text-xs text-gray-500">{{ r.latency_ms }} ms</span>{% endif %}
+      {% if r.handler %}<span class="text-xs text-gray-500 font-mono">{{ r.handler }}</span>{% endif %}
+    </div>
+    {% if r.error %}<div class="text-sm text-red-700 mt-1">{{ r.error }}</div>{% endif %}
+    {% if r.detail %}<div class="text-sm text-gray-700 mt-1">{{ r.detail }}</div>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endblock %}

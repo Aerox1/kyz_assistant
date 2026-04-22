@@ -28,10 +28,12 @@ from assistant.db import (
     MemoryReview,
     MemoryReviewItem,
     Message,
+    RequestLog,
     SessionLocal,
     Task,
     User,
     UserMemory,
+    engine,
 )
 from assistant.memory_review import resolve_review_item, run_memory_review_for_user
 
@@ -445,5 +447,89 @@ def build_app() -> FastAPI:
             ticket.updated_at = datetime.utcnow()
             s.commit()
         return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
+
+    @app.get("/requests", response_class=HTMLResponse)
+    async def requests_list(request: Request, phase: str | None = None, user_id: int | None = None):
+        if not _is_logged_in(request):
+            return RedirectResponse("/login", status_code=303)
+        with SessionLocal() as s:
+            q = s.query(RequestLog)
+            if phase:
+                q = q.filter(RequestLog.phase == phase)
+            if user_id is not None:
+                q = q.filter(RequestLog.user_id == user_id)
+            rows = q.order_by(RequestLog.created_at.desc()).limit(500).all()
+            # Also surface the most recent terminal phase per trace for grouping hints
+            user_ids = {r.user_id for r in rows if r.user_id}
+            users = {u.id: u for u in s.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
+        return templates.TemplateResponse(
+            request,
+            "requests.html",
+            {
+                "rows": rows,
+                "users": users,
+                "phase_filter": phase,
+                "user_filter": user_id,
+            },
+        )
+
+    @app.get("/requests/{trace_id}", response_class=HTMLResponse)
+    async def request_trace(request: Request, trace_id: str):
+        if not _is_logged_in(request):
+            return RedirectResponse("/login", status_code=303)
+        with SessionLocal() as s:
+            rows = (
+                s.query(RequestLog)
+                .filter(RequestLog.trace_id == trace_id)
+                .order_by(RequestLog.created_at.asc())
+                .all()
+            )
+            if not rows:
+                raise HTTPException(404, detail="trace not found")
+            user_id = next((r.user_id for r in rows if r.user_id), None)
+            u = s.query(User).filter(User.id == user_id).first() if user_id else None
+        return templates.TemplateResponse(
+            request,
+            "request_trace.html",
+            {"rows": rows, "trace_id": trace_id, "u": u},
+        )
+
+    @app.get("/healthz")
+    async def healthz():
+        """Lightweight liveness + key state. Public (no admin session) on
+        purpose so it can be poked by external watchers."""
+        from datetime import timedelta as _td
+        now = datetime.utcnow()
+        with SessionLocal() as s:
+            last_hb = (
+                s.query(RequestLog)
+                .filter(RequestLog.phase == "heartbeat")
+                .order_by(RequestLog.created_at.desc())
+                .first()
+            )
+            active_agent_turns = (
+                s.query(RequestLog)
+                .filter(
+                    RequestLog.phase == "agent_start",
+                    RequestLog.created_at > now - _td(minutes=15),
+                )
+                .count()
+            )
+            # crude "is DB reachable": this query itself succeeding implies yes
+            db_ok = True
+            try:
+                s.execute(  # trivial roundtrip
+                    __import__("sqlalchemy").text("SELECT 1")
+                ).scalar()
+            except Exception:
+                db_ok = False
+        hb_age = (now - last_hb.created_at).total_seconds() if last_hb else None
+        return {
+            "ok": db_ok and (hb_age is None or hb_age < 600),
+            "now": now.isoformat() + "Z",
+            "heartbeat_age_s": hb_age,
+            "active_agent_turns_recent": active_agent_turns,
+            "db_reachable": db_ok,
+        }
 
     return app

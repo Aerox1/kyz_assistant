@@ -30,6 +30,7 @@ from assistant.db import (
     UserMemory,
 )
 from assistant.retell_client import RetellError, create_phone_call
+from assistant import astrology as _astro
 from assistant import web_search as _ws
 
 # Claude Agent SDK will read ANTHROPIC_API_KEY from env if set; otherwise it
@@ -526,6 +527,75 @@ def _build_tools(user_id: int):
             return _text(f"Logged feature request #{t_row.id} for the admin.")
 
     @tool(
+        "set_briefing",
+        (
+            "Adjust the user's daily morning brief settings when they ask to turn "
+            "it on/off or change the hour. `enabled` toggles delivery; `hour` is "
+            "an integer 0-23 in the user's local timezone (e.g. 7 = 7am). Pass "
+            "only the fields the user mentioned. After calling, confirm the new "
+            "setting in your reply."
+        ),
+        {"enabled": bool, "hour": int},
+    )
+    async def set_briefing(args: dict[str, Any]) -> dict[str, Any]:
+        with SessionLocal() as s:
+            u = s.query(User).filter(User.id == user_id).first()
+            if not u:
+                return _text("User not found.")
+            changed = []
+            if "enabled" in args and args["enabled"] is not None:
+                u.briefing_enabled = bool(args["enabled"])
+                changed.append(f"enabled={u.briefing_enabled}")
+            if "hour" in args and args["hour"] is not None:
+                h = int(args["hour"])
+                if not 0 <= h <= 23:
+                    return _text("Hour must be 0-23.")
+                u.briefing_hour = h
+                changed.append(f"hour={u.briefing_hour} (local)")
+            s.commit()
+        if not changed:
+            return _text("Nothing to update.")
+        return _text("Updated briefing: " + ", ".join(changed))
+
+    @tool(
+        "get_daily_horoscope",
+        (
+            "Fetch today's astrological horoscope text for the user's sun sign. "
+            "Use this ONLY when the user explicitly asks for their horoscope, or "
+            "inside the daily brief if you've been instructed to include it. "
+            "Returns the short horoscope paragraph and the sign. If the user has "
+            "no birth date recorded, or astrology is disabled for them, this "
+            "returns a note saying so — do NOT make up a sign. If the external "
+            "service is unreachable, this returns an unavailable marker; mention "
+            "that briefly and move on rather than blocking your reply."
+        ),
+        {},
+    )
+    async def get_daily_horoscope(args: dict[str, Any]) -> dict[str, Any]:
+        with SessionLocal() as s:
+            u = s.query(User).filter(User.id == user_id).first()
+            if not u:
+                return _text("User not found.")
+            if not u.astrology_enabled:
+                return _text(
+                    "Astrology is disabled for this user. They can re-enable it with /astrology on."
+                )
+            if not u.sun_sign:
+                return _text(
+                    "No sun sign on file. User should run /astrology to set their birth date."
+                )
+            sign = u.sun_sign
+            meta = _astro.sign_meta(sign)
+        result = await _astro.fetch_daily_horoscope(sign)
+        if not result.get("ok"):
+            return _text(
+                f"Horoscope service unavailable ({result.get('error') or 'unknown'}). "
+                f"Sign: {sign} {meta['emoji']}."
+            )
+        header = f"{meta['emoji']} {sign.capitalize()} — {result.get('date') or 'today'}"
+        return _text(f"{header}\n\n{result['text']}")
+
+    @tool(
         "web_search",
         (
             "Search the public web for current information — news, live prices, "
@@ -584,6 +654,8 @@ def _build_tools(user_id: int):
         forget_memory,
         place_call,
         create_feature_request,
+        set_briefing,
+        get_daily_horoscope,
         web_search_tool,
     ]
 
@@ -845,6 +917,8 @@ _ALLOWED_TOOLS = [
     "mcp__assistant_tools__forget_memory",
     "mcp__assistant_tools__place_call",
     "mcp__assistant_tools__create_feature_request",
+    "mcp__assistant_tools__set_briefing",
+    "mcp__assistant_tools__get_daily_horoscope",
     "mcp__assistant_tools__web_search",
 ]
 
@@ -901,6 +975,53 @@ async def _run_and_persist(user: User, incoming_text: str, incoming_role: str) -
 async def run_agent_turn(user: User, user_text: str) -> str:
     """Normal user-message turn. Returns the assistant's reply text."""
     return await _run_and_persist(user, user_text, incoming_role="user")
+
+
+async def run_agent_daily_brief(user_id: int) -> str | None:
+    """Compose the morning brief for one user and persist as a system event.
+
+    Keeps the agent's hands on the wheel: it can list_tasks, list_reminders,
+    and recall_memories to ground the brief in what's actually going on for
+    this person, then speak in their language with a warm professional tone.
+    """
+    with SessionLocal() as s:
+        user = s.query(User).filter(User.id == user_id).first()
+        if not user:
+            return None
+        user_language = user.language or "en"
+        user_name = user.name or "there"
+        user_timezone = user.timezone or "UTC"
+        astro_hint = (
+            f"The user's sun sign is {user.sun_sign} and astrology hints are "
+            f"enabled — call get_daily_horoscope and weave a one-line astrological "
+            f"nudge into the brief (do NOT dump the whole horoscope verbatim; "
+            f"distill it to one friendly sentence aligned with today's priorities)."
+            if user.astrology_enabled and user.sun_sign else
+            "Do not mention astrology — this user has not enabled it."
+        )
+
+    event = (
+        "[internal event — daily morning brief; compose a proactive message to "
+        "the user]\n\n"
+        f"It's the start of {user_name}'s day in their local timezone "
+        f"({user_timezone}). They did not message you — you are reaching out.\n\n"
+        "Write a short morning brief directly to them in "
+        f"{user_language}. Use your tools as needed:\n"
+        "- list_tasks to see what's open and what's due today/soon\n"
+        "- list_reminders to see upcoming reminders\n"
+        "- recall_memories if grounding in their projects/role/prefs would make "
+        "the message feel personal\n"
+        f"- {astro_hint}\n\n"
+        "Tone: warm, professional, energizing — like a trusted chief of staff, "
+        "not a cheerleader. Avoid generic motivational clichés. 3-6 sentences "
+        "max. Ideally: a personal opener, the 1-2 priorities that actually "
+        "matter today, one concrete nudge or question to get them moving, and "
+        "(if astrology is enabled) a single closing line inspired by the "
+        "horoscope — it should feel organic, not bolted on. If nothing's on "
+        "their plate, acknowledge the open day and ask what would make it a "
+        "good one. Don't invent tasks that aren't in the tools."
+    )
+    return await _run_and_persist(user, event, incoming_role="system")
 
 
 async def run_agent_post_call(user_id: int, call_id: int) -> str | None:

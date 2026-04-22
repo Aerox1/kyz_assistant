@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from telegram import Bot
 
-from assistant.agent import run_agent_post_call
+from assistant.agent import run_agent_daily_brief, run_agent_post_call
 from assistant.config import settings
 from assistant.db import Call, Reminder, SessionLocal, UsageLimit, User
 from assistant.memory_review import run_memory_review_for_all_users
@@ -77,6 +78,16 @@ async def poll_active_calls(bot: Bot) -> None:
             data = await retell_get_call(retell_id)
         except RetellError as e:
             log.warning("get_call %s failed: %s", retell_id, e)
+            # 404 → the Retell call doesn't exist (test fixture or Retell purge).
+            # Mark failed locally so we stop polling.
+            if e.status == 404:
+                with SessionLocal() as s:
+                    c = s.query(Call).filter(Call.id == call_db_id).first()
+                    if c:
+                        c.status = "failed"
+                        if not c.ended_at:
+                            c.ended_at = datetime.utcnow()
+                        s.commit()
             continue
         except Exception:
             log.exception("get_call unexpected failure")
@@ -191,10 +202,70 @@ async def memory_review_nightly() -> None:
         log.exception("memory review crashed")
 
 
+async def send_daily_briefings(bot: Bot) -> None:
+    """Every 10 minutes, check which approved users just crossed their local briefing hour
+    and haven't received today's brief yet, then ask the agent to compose and deliver one.
+    """
+    now_utc = datetime.now(ZoneInfo("UTC"))
+
+    with SessionLocal() as s:
+        users = (
+            s.query(User)
+            .filter(User.status == "approved", User.briefing_enabled.is_(True))
+            .all()
+        )
+        candidates: list[tuple[int, int, str]] = []
+        for u in users:
+            try:
+                tz = ZoneInfo(u.timezone or "UTC")
+            except Exception:
+                tz = ZoneInfo("UTC")
+            local_now = now_utc.astimezone(tz)
+            target_hour = u.briefing_hour if u.briefing_hour is not None else 8
+            if local_now.hour != target_hour:
+                continue
+            if u.last_briefing_at:
+                last_local = u.last_briefing_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
+                if last_local.date() == local_now.date():
+                    continue
+            if not u.telegram_user_id:
+                continue
+            candidates.append((u.id, u.telegram_user_id, u.language or "en"))
+
+    for user_id, tg_id, _lang in candidates:
+        try:
+            reply = await run_agent_daily_brief(user_id)
+        except Exception:
+            log.exception("daily brief agent failed for user %s", user_id)
+            continue
+
+        if not reply:
+            continue
+
+        try:
+            await bot.send_message(chat_id=tg_id, text=reply)
+        except Exception:
+            log.exception("failed to deliver daily brief to %s", tg_id)
+            continue
+
+        with SessionLocal() as s:
+            u = s.query(User).filter(User.id == user_id).first()
+            if u:
+                u.last_briefing_at = datetime.utcnow()
+                s.commit()
+
+
 def build_scheduler(bot: Bot) -> AsyncIOScheduler:
     sched = AsyncIOScheduler()
     sched.add_job(fire_due_reminders, "interval", seconds=60, args=[bot], id="reminders")
     sched.add_job(poll_active_calls, "interval", seconds=30, args=[bot], id="poll_calls")
+    sched.add_job(
+        send_daily_briefings,
+        "interval",
+        minutes=10,
+        args=[bot],
+        id="daily_briefings",
+    )
     # 03:17 UTC — pick an odd minute to avoid aligning with any external cron hotspot.
     sched.add_job(
         memory_review_nightly,
